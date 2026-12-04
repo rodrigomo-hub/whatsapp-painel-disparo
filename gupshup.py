@@ -201,6 +201,26 @@ def listar(db):
             FROM gup_apps a LEFT JOIN numeros n ON n.id=a.numero_id ORDER BY a.nome,a.app_id''')]
 
 
+def excluir(db, app_id):
+    """Remove somente o vínculo local do aplicativo com o painel.
+
+    Não chama a Gupshup: o aplicativo, seu número e seus templates continuam
+    existindo no provedor. Os disparos históricos também são preservados.
+    """
+    with closing(db()) as c, c:
+        c.execute('BEGIN IMMEDIATE')
+        app = c.execute('SELECT numero_id FROM gup_apps WHERE app_id=?', (app_id,)).fetchone()
+        if not app:
+            raise HTTPException(404, 'Aplicativo não encontrado.')
+        c.execute('DELETE FROM gup_eventos WHERE app_id=?', (app_id,))
+        c.execute('DELETE FROM gup_apps WHERE app_id=?', (app_id,))
+        if app['numero_id']:
+            # Repete a semântica de excluir número já usada no painel. As
+            # linhas de disparo ficam no histórico e não são reenviadas.
+            c.execute('DELETE FROM numeros WHERE id=? AND tipo_envio=?', (app['numero_id'], 'gupshup'))
+    return {'ok': True}
+
+
 def receber(db, app_id, chave, raw):
     with closing(db()) as c, c:
         c.execute('BEGIN IMMEDIATE')

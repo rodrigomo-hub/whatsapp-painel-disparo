@@ -3848,6 +3848,11 @@ def configurar_gupshup(app_id: str,body: dict):
     return gupshup.configurar(get_db,app_id,body)
 
 
+@app.delete('/api/gupshup/{app_id}')
+def excluir_gupshup(app_id: str):
+    return gupshup.excluir(get_db,app_id)
+
+
 @app.get('/api/gupshup/{app_id}/webhook')
 def webhook_gupshup_config(app_id: str):
     with closing(get_db()) as c:
