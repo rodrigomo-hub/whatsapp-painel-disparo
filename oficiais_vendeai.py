@@ -15,12 +15,11 @@ from fastapi import HTTPException
 import conexoes_normais as normal
 
 
-# Usuários que a própria tela da VendeAI associou às novas inboxes da conta
-# principal. Não são credenciais e são usados somente após a criação da inbox.
-# Em outras contas a conexão continua sendo criada; a associação de equipe fica
-# para a configuração daquela conta, em vez de arriscar incluir usuários errados.
+# Equipe que deve enxergar qualquer nova inbox da conta principal. Não são
+# credenciais. Em outras contas, a inbox é criada sem atrelar usuários que
+# poderiam não pertencer àquela operação.
 MEMBROS_PADRAO = {
-    '33393': (324, 1, 58536, 58074, 58899, 53256),
+    '33393': (53256, 61641, 61642, 61643),
 }
 
 
@@ -358,6 +357,43 @@ def _liberar_reserva(get_db,numero_id):
         c.execute('DELETE FROM oficiais_vendeai_criando WHERE numero_id=?',(numero_id,))
 
 
+def _ids_no_payload(item):
+    """Lê IDs sem depender do formato exato que o CRM usa no payload."""
+    ids=set()
+    if isinstance(item,dict):
+        for chave,valor in item.items():
+            if chave in ('id','user_id','userId') and str(valor).isdigit():
+                ids.add(int(valor))
+            ids.update(_ids_no_payload(valor))
+    elif isinstance(item,list):
+        for valor in item:
+            ids.update(_ids_no_payload(valor))
+    elif isinstance(item,(int,str)) and str(item).isdigit():
+        ids.add(int(item))
+    return ids
+
+
+def _adicionar_membros_inbox(account,crm_token,inbox,membros):
+    """Acrescenta, sem substituir, e confirma a equipe recém-adicionada."""
+    base=normal.CRM+str(account)+'/inbox_members'
+    headers={'api_access_token':crm_token}
+    try:
+        r=requests.post(base,headers=headers,json={'inbox_id':int(inbox),'user_ids':list(membros)},
+                        timeout=(5,25),allow_redirects=False)
+        if r.status_code not in (200,201,204):
+            raise ValueError()
+        r=requests.get(base+'/'+str(inbox),headers=headers,timeout=(5,25),allow_redirects=False)
+        if r.status_code != 200:
+            raise ValueError()
+        dados=r.json()
+        presentes=_ids_no_payload(dados.get('payload'))
+        if not set(membros).issubset(presentes):
+            raise ValueError()
+    except (requests.RequestException,ValueError,TypeError,AttributeError):
+        return 'Conexão criada, mas os agentes não foram confirmados na inbox. Revise os membros antes de usar esta caixa.'
+    return ''
+
+
 def _criar_inbox_crm(account,crm_token,nome,telefone,access_token,phone_id,waba_id):
     payload={'name':nome[:250],'channel':{'type':'whatsapp','phone_number':telefone,
              'provider':'whatsapp_cloud','provider_config':{
@@ -378,12 +414,9 @@ def _criar_inbox_crm(account,crm_token,nome,telefone,access_token,phone_id,waba_
         raise HTTPException(502,'A VendeAI não confirmou a criação da conexão. Nenhum envio foi alterado.')
     membros=MEMBROS_PADRAO.get(str(account),())
     if membros:
-        try:
-            r=requests.patch(normal.CRM+account+'/inbox_members',headers={'api_access_token':crm_token},
-                json={'inbox_id':inbox,'user_ids':list(membros)},timeout=(5,25),allow_redirects=False)
-            if r.status_code not in (200,201,204): raise ValueError()
-        except (requests.RequestException,ValueError,TypeError,AttributeError):
-            return inbox,'Conexão criada, mas a equipe não foi confirmada pela VendeAI. Revise os membros da inbox no CRM.'
+        aviso=_adicionar_membros_inbox(account,crm_token,inbox,membros)
+        if aviso:
+            return inbox,aviso
     return inbox,''
 
 
