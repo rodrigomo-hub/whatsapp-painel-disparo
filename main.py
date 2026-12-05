@@ -2570,6 +2570,16 @@ def obter_configuracao():
     return cfg
 
 
+@app.get('/api/configuracao/vendeai-token')
+def copiar_token_vendeai():
+    """Entrega o token efetivamente usado, apenas sob ação explícita no painel."""
+    cfg = carregar_configuracao()
+    token = cfg.get('vendeai_mailing_token') or VENDEAI_API_TOKEN
+    if not token:
+        raise HTTPException(404, 'Nenhum token da VendeAI está configurado.')
+    return JSONResponse({'access_token': token}, headers={'Cache-Control': 'no-store'})
+
+
 @app.get('/api/validador-whatsapp')
 def estado_validador_whatsapp(atualizar: bool = False):
     return JSONResponse(consultar_validador_whatsapp(atualizar),headers={'Cache-Control':'no-store'})

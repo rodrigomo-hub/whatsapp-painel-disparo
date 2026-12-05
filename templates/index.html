@@ -476,7 +476,7 @@
       <div style="flex:1;">
         <label for="vendeai-token" style="font-size:13px; display:block; margin-bottom:4px;">Token de API do CRM</label>
         <input type="password" id="vendeai-token" autocomplete="new-password" placeholder="Vazio mantém o token atual" style="width:100%;">
-        <small id="vendeai-token-status"></small>
+        <div style="display:flex; align-items:center; gap:8px;"><small id="vendeai-token-status"></small><button type="button" id="vendeai-copiar-token" onclick="copiarTokenVendeai()">Copiar token atual</button></div>
         <label style="display:block; font-size:12px;"><input type="checkbox" id="vendeai-remover-token"> Remover token do painel e usar o do servidor, se existir</label>
       </div>
     </div>
@@ -1163,6 +1163,26 @@ async function carregarVendeai() {
   document.getElementById('vendeai-token').value = '';
   document.getElementById('vendeai-remover-token').checked = false;
   document.getElementById('vendeai-token-status').textContent = cfg.vendeai_token_configurado ? `Token configurado (${cfg.vendeai_token_origem})` : 'Token não configurado';
+  document.getElementById('vendeai-copiar-token').disabled = !cfg.vendeai_token_configurado;
+}
+
+async function copiarTokenVendeai() {
+  const botao = document.getElementById('vendeai-copiar-token');
+  const original = botao.textContent;
+  botao.disabled = true;
+  botao.textContent = 'Copiando…';
+  try {
+    const res = await fetch('/api/configuracao/vendeai-token', {cache: 'no-store'});
+    const dado = await res.json();
+    if (!res.ok) throw new Error(dado.detail || 'Não foi possível obter o token.');
+    await navigator.clipboard.writeText(dado.access_token);
+    botao.textContent = 'Token copiado';
+    setTimeout(() => { botao.textContent = original; botao.disabled = false; }, 1800);
+  } catch (erro) {
+    alert(erro.message || 'Não foi possível copiar o token.');
+    botao.textContent = original;
+    botao.disabled = false;
+  }
 }
 
 async function salvarVendeai(ev) {
