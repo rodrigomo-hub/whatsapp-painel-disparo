@@ -377,6 +377,20 @@ def instalar(main):
                 auditar(c,u,'autorizar_propria_solicitacao',chat)
             ident=agendar(c,conta,chat,u)
         return {'id':ident}
+    @app.post('/dossies/api/atualizar/{jid}')
+    def atualizar(jid:str,request:Request):
+        """Agenda nova coleta da mesma conversa; versões anteriores não mudam."""
+        escrita(request);u=usuario(request)
+        with closing(db()) as c,c:
+            c.execute('BEGIN IMMEDIATE')
+            job=c.execute('SELECT conta,chat,dono FROM dossies_jobs WHERE id=?',(jid,)).fetchone()
+            if not job or (u!='admin' and job['dono']!=u) or not permitido(c,u,job['conta'],job['chat']):
+                raise HTTPException(404,'Dossiê não encontrado')
+            if c.execute("SELECT count(*) FROM dossies_jobs WHERE estado IN ('pendente','coletando')").fetchone()[0]>=100:
+                raise HTTPException(429,'Fila cheia; aguarde as coletas.')
+            ident=agendar(c,job['conta'],job['chat'],u)
+            auditar(c,u,'atualizar',jid)
+        return {'id':ident}
     @app.post('/dossies/api/config')
     async def config(request:Request):
         escrita(request);admin(request);b=await request.json()
