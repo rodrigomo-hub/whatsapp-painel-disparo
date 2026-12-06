@@ -1,6 +1,6 @@
 """Estimativas de comissão e lançamentos individuais da equipe."""
 import atribuicao_equipe
-import json,re,uuid
+import json,re,uuid,unicodedata
 from decimal import Decimal,InvalidOperation,ROUND_HALF_UP
 from datetime import datetime,date
 from contextlib import closing
@@ -8,6 +8,10 @@ from fastapi import HTTPException
 from zoneinfo import ZoneInfo
 TZ=ZoneInfo('America/Sao_Paulo')
 REGRAS={'69639':{24:450,36:520,48:520},'69620':{24:270,36:520,48:520},'69612':{24:500,36:500,48:500,60:550},'69604':{24:400,36:430,48:430,60:450},'69647':{24:270,36:300,48:300}}
+REGRAS_V8={
+ 'clt acelera - seguro':{3:250,4:250,5:250,6:250,7:250,8:250,9:250,10:250,11:250,12:350,18:400,24:650,36:650,38:650,46:900,48:900},
+ 'clt acelera - sem seguro':{3:50,4:50,5:50,6:50,7:50,8:50,9:50,10:50,11:50,12:150,18:150,24:250,36:250,38:250,46:250,48:250},
+}
 
 def migrar(c):
  c.execute('''CREATE TABLE IF NOT EXISTS comissoes_regras(banco TEXT NOT NULL,produto TEXT NOT NULL,tabela TEXT NOT NULL,prazo INTEGER NOT NULL,inicio TEXT NOT NULL,percentual_bp INTEGER NOT NULL,PRIMARY KEY(banco,produto,tabela,prazo,inicio))''')
@@ -22,6 +26,21 @@ def carregar_regras(c):return [dict(r) for r in c.execute('SELECT * FROM comisso
 def semear(c):
  for tabela,prazos in REGRAS.items():
   for prazo,bp in prazos.items():c.execute("INSERT OR IGNORE INTO comissoes_regras VALUES('facta','clt',?,?,?,?)",(tabela,prazo,'2026-09-14',bp))
+ for tabela,prazos in REGRAS_V8.items():
+  for prazo,bp in prazos.items():c.execute("INSERT OR IGNORE INTO comissoes_regras VALUES('v8','clt',?,?,?,?)",(tabela,prazo,'2026-08-25',bp))
+
+def chave_tabela(dados):
+ codigo=str(dados.get('table_code') or '').strip()
+ if not codigo:
+  m=re.match(r'^\s*(\d+)\s*(?:-|$)',str(dados.get('table_name') or ''))
+  codigo=m[1] if m else ''
+ if codigo:return codigo
+ nome=unicodedata.normalize('NFKD',str(dados.get('table_name') or '')).encode('ascii','ignore').decode().lower().strip()
+ nome=re.sub(r'\s+',' ',nome)
+ # A V8 envia “Seguro”, enquanto o relatório usa “Com seguro”.
+ if nome in ('clt acelera - seguro','clt acelera - com seguro'):return 'clt acelera - seguro'
+ if nome=='clt acelera - sem seguro':return nome
+ return nome
 
 def moeda(v):
  try:
@@ -36,9 +55,7 @@ def moeda(v):
  except (ValueError,InvalidOperation):raise HTTPException(400,'Informe um valor positivo com até duas casas decimais.')
 
 def estimar(regras,dados,dia,centavos):
- tabela=str(dados.get('table_code') or '').strip()
- if not tabela:
-  m=re.match(r'^\s*(\d+)\s*(?:-|$)',str(dados.get('table_name') or ''));tabela=m[1] if m else ''
+ tabela=chave_tabela(dados)
  try:prazo=int(dados.get('number_of_payments'))
  except (ValueError,TypeError):prazo=0
  banco=str(dados.get('bank') or '').strip().lower();produto=str(dados.get('product') or '').strip().lower()
@@ -46,7 +63,8 @@ def estimar(regras,dados,dia,centavos):
  regra=max(matches,key=lambda r:r['inicio']) if matches else None
  bp=regra['percentual_bp'] if regra else None
  cents=int((Decimal(centavos)*bp/10000).quantize(Decimal('1'),rounding=ROUND_HALF_UP)) if bp is not None and centavos is not None else None
- return {'tabela':tabela,'percentual':bp/100 if bp is not None else None,'valor':cents/100 if cents is not None else None,'centavos':cents,'percentual_bp':bp}
+ exibicao=str(dados.get('table_name') or '').strip() if not tabela.isdigit() else tabela
+ return {'tabela':exibicao or tabela,'percentual':bp/100 if bp is not None else None,'valor':cents/100 if cents is not None else None,'centavos':cents,'percentual_bp':bp}
 
 def validar_item(item,regras):
  dia=str(item.get('dia') or '')
