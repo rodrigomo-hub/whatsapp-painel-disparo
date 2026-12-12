@@ -151,8 +151,12 @@ def correspondencia(c,i):
     if rows:
         n=rows[0]
         if n['waba_id']!=i['waba_id']:return None,'O ID do número coincide, mas a WABA é diferente.'
-        if n['vendeai_inbox_id'] and (n['vendeai_inbox_id']!=i['inbox_id'] or n['vendeai_conta']!=i['account_id']):
-            return None,'Número já vinculado a outra conexão VendeAI.'
+        # A VendeAI pode recriar uma inbox para o mesmo Phone Number ID.  Quando
+        # a conta e a WABA continuam iguais, a nova inbox é o vínculo válido e
+        # deve ser reconciliada pela descoberta, sem exigir recadastro manual.
+        # Ainda bloqueamos qualquer tentativa de trocar o número para outra conta.
+        if n['vendeai_conta'] and n['vendeai_conta']!=i['account_id']:
+            return None,'Número já vinculado a outra conta VendeAI.'
         return n,''
     return None,''
 
