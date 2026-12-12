@@ -92,7 +92,7 @@ def atualizar(db,n,cfg,token):
 
 def elegivel(db,n):
     n=dict(n)
-    if not n.get('ativo') or n.get('template_status')!='APPROVED' or (n.get('template_header')=='IMAGE' and not n.get('template_imagem')):return False
+    if not n.get('ativo') or n.get('template_status')!='APPROVED' or (n.get('template_header') in ('IMAGE','VIDEO') and not n.get('template_imagem')):return False
     with closing(db()) as c:
         r=c.execute('SELECT * FROM gup_vendeai_saude WHERE numero_id=?',(n['id'],)).fetchone()
         cfg=c.execute('SELECT vendeai_account_id FROM configuracao WHERE id=1').fetchone()
@@ -115,14 +115,14 @@ def editar(db,n,body,cfg,token,base_url):
     _,header,ids=oficial.estrutura(t)
     imagem=n['template_imagem'] if all(previsto[k]==n[k] for k in ('template_nome','template_idioma')) else ''
     if body.get('imagem_base64'):
-        if header!='IMAGE':raise HTTPException(400,'Este template não tem imagem.')
-        imagem=imagens_template.salvar(db,n,body['imagem_base64'],somente_local=True)
-    if header=='IMAGE' and not imagem:raise HTTPException(400,'Anexe a imagem do template.')
-    if header=='IMAGE' and urlparse(base_url).scheme!='https':raise HTTPException(400,'A imagem exige HTTPS.')
+        if header not in ('IMAGE','VIDEO'):raise HTTPException(400,'Este template não tem mídia.')
+        imagem=imagens_template.salvar(db,n,body['imagem_base64'],somente_local=True,header_esperado=header)
+    if header in ('IMAGE','VIDEO') and not imagem:raise HTTPException(400,'Anexe a mídia do template.')
+    if header in ('IMAGE','VIDEO') and urlparse(base_url).scheme!='https':raise HTTPException(400,'A mídia exige HTTPS.')
     with closing(db()) as c,c:
         c.execute('''UPDATE numeros SET template_nome=?,template_idioma=?,template_header=?,template_imagem=?,
             template_sem_variaveis=?,template_status=?,template_categoria=?,envio_base_url=?,limite_diario=?,limite_hora=?,ativo=? WHERE id=?''',
-            (t['name'],t['language'],header,imagem if header=='IMAGE' else '',int(not ids),t['status'],t.get('category','UNKNOWN'),base_url,
+            (t['name'],t['language'],header,imagem if header in ('IMAGE','VIDEO') else '',int(not ids),t['status'],t.get('category','UNKNOWN'),base_url,
              previsto['limite_diario'],previsto['limite_hora'],int(previsto['ativo']),n['id']))
         c.execute('INSERT INTO gup_vendeai_saude VALUES(?,?,1,\'\') ON CONFLICT(numero_id) DO UPDATE SET consultado=excluded.consultado,disponivel=1,detalhe=\'\'',(n['id'],time.time()))
     return {'status':'ok'}
@@ -138,9 +138,9 @@ def enviar(db,n,telefone,variaveis,cfg,token,suprimido):
         n=dict(atual);corpo,header,ids=oficial.estrutura(t)
         if ids and (len(variaveis)!=len(ids) or any(not isinstance(v,str) or not v.strip() for v in variaveis)):raise HTTPException(400,'Preencha as variáveis do template.')
         payload={'type':'whatsapp_oficial','message':corpo,'template_name':t['name'],'template_category':t['category'],'language':t['language'],'params':dict(zip(ids,variaveis)) if ids else {}}
-        if header=='IMAGE':
-            if urlparse(n['envio_base_url']).scheme!='https':raise HTTPException(400,'Imagem requer HTTPS.')
-            payload.update(header_url=oficial.imagem_url(db,n),header_media_type='image')
+        if header in ('IMAGE','VIDEO'):
+            if urlparse(n['envio_base_url']).scheme!='https':raise HTTPException(400,'Mídia requer HTTPS.')
+            payload.update(header_url=oficial.imagem_url(db,n),header_media_type=header.lower())
     except HTTPException as e:return False,str(e.detail),''
     # Última conferência após preparar a mídia; nunca repete um envio incerto.
     with closing(db()) as c:atual=c.execute('SELECT * FROM numeros WHERE id=?',(n['id'],)).fetchone()

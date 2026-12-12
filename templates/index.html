@@ -234,7 +234,7 @@
     </select>
     <label style="font-size:13px;"><input type="checkbox" id="novo-sem-variaveis"> Texto do template sem variáveis (ignorar parâmetros recebidos)</label>
     <div id="novo-imagem-box" style="display:none;width:100%;padding:10px;background:#f8fafc;border-radius:8px;">
-      <label style="display:block;">Imagem do template (obrigatória)</label>
+      <label style="display:block;" id="novo-imagem-label">Mídia do template (obrigatória)</label>
       <input type="file" style="display:block;width:100%;box-sizing:border-box;" id="novo-imagem" accept="image/jpeg,image/png" onchange="previewImagemTemplate('novo')">
       <small style="display:block;margin-top:6px;" id="novo-imagem-status">Anexe uma imagem JPEG ou PNG de até 5 MB.</small>
       <img id="novo-imagem-preview" alt="Imagem que será enviada no template" style="display:none;max-width:240px;max-height:160px;margin-top:8px;object-fit:contain;">
@@ -551,7 +551,7 @@
       </section>
     <label style="font-size:13px;"><input type="checkbox" id="editar-sem-variaveis"> Texto do template sem variáveis (ignorar parâmetros recebidos)</label>
       <div id="editar-imagem-box" style="display:none;width:100%;padding:10px;background:#f8fafc;border-radius:8px;">
-      <label style="display:block;">Imagem do template (obrigatória)</label>
+      <label style="display:block;" id="editar-imagem-label">Mídia do template (obrigatória)</label>
       <input type="file" style="display:block;width:100%;box-sizing:border-box;" id="editar-imagem" accept="image/jpeg,image/png" onchange="previewImagemTemplate('editar')">
       <small style="display:block;margin-top:6px;" id="editar-imagem-status">Anexe uma imagem JPEG ou PNG de até 5 MB.</small>
       <img id="editar-imagem-preview" alt="Imagem que será enviada no template" style="display:none;max-width:240px;max-height:160px;margin-top:8px;object-fit:contain;">
@@ -640,7 +640,7 @@ async function popularSelectTemplates(selectId, accessToken, wabaId) {
       opt.dataset.semVariaveis = String(t.sem_variaveis);
       opt.dataset.header = t.header || "";
       opt.dataset.idioma = t.idioma || "pt_BR";
-      opt.textContent = `${rotuloStatusTemplate(t)} · ${t.nome} — ${cat} — ${t.idioma}${t.header === "IMAGE" ? " — Imagem obrigatória" : ""}${t.sem_variaveis ? " — Sem variáveis" : ""}`;
+      opt.textContent = `${rotuloStatusTemplate(t)} · ${t.nome} — ${cat} — ${t.idioma}${t.header === "IMAGE" ? " — Imagem obrigatória" : t.header === "VIDEO" ? " — Vídeo obrigatório" : ""}${t.sem_variaveis ? " — Sem variáveis" : ""}`;
       select.appendChild(opt);
       templatesEncontrados[t.nome] = t.texto;
     });
@@ -651,20 +651,22 @@ async function popularSelectTemplates(selectId, accessToken, wabaId) {
 
 function configurarImagemTemplate(tipo) {
   const opt=document.getElementById(tipo+'-template').selectedOptions[0];
-  const imagem=opt?.dataset.header==='IMAGE';
+  const header=opt?.dataset.header||'';
+  const imagem=header==='IMAGE'; const video=header==='VIDEO'; const midia=imagem||video;
   const n=tipo==='editar' ? numerosCache.find(n=>n.id===Number(document.getElementById('editar-id').value)) : null;
-  const mantida=Boolean(imagem && n?.template_imagem && n.template_nome===opt?.value && (n.template_idioma || 'pt_BR')===(opt?.dataset.idioma || 'pt_BR'));
+  const mantida=Boolean(midia && n?.template_imagem && n.template_nome===opt?.value && (n.template_idioma || 'pt_BR')===(opt?.dataset.idioma || 'pt_BR'));
   const reutilizavel=imagemReutilizavel(tipo);
   const origem=mantida?n:reutilizavel;
-  const input=document.getElementById(tipo+'-imagem');input.value='';input.required=imagem&&!origem;
-  document.getElementById(tipo+'-imagem-box').style.display=imagem?'block':'none';
-  document.getElementById(tipo+'-imagem-status').textContent=mantida?'Imagem salva. Anexe outra se quiser substituir.':origem?'Imagem já salva neste template e será reutilizada. Anexe outra apenas se quiser trocar.':'Anexe uma imagem JPEG ou PNG de até 5 MB.';
-  const img=document.getElementById(tipo+'-imagem-preview');img.style.display=mantida?'block':'none';
-  if(origem){img.src='/api/numeros/'+origem.id+'/imagem-template';img.style.display='block';}else img.removeAttribute('src');
+  const input=document.getElementById(tipo+'-imagem');input.value='';input.required=midia&&!origem;input.accept=video?'video/mp4':'image/jpeg,image/png';
+  document.getElementById(tipo+'-imagem-label').textContent=video?'Vídeo do template (obrigatório)':'Imagem do template (obrigatória)';
+  document.getElementById(tipo+'-imagem-box').style.display=midia?'block':'none';
+  document.getElementById(tipo+'-imagem-status').textContent=mantida?(video?'Vídeo salvo. Anexe outro se quiser substituir.':'Imagem salva. Anexe outra se quiser substituir.'):(origem?(video?'Vídeo já salvo neste template e será reutilizado. Anexe outro apenas se quiser trocar.':'Imagem já salva neste template e será reutilizada. Anexe outra apenas se quiser trocar.'):(video?'Anexe um vídeo MP4 de até 16 MB.':'Anexe uma imagem JPEG ou PNG de até 5 MB.'));
+  const img=document.getElementById(tipo+'-imagem-preview');img.style.display='none';img.removeAttribute('src');
+  if(origem&&!video){img.src='/api/numeros/'+origem.id+'/imagem-template';img.style.display='block';}
 }
 function imagemReutilizavel(tipo) {
   const opt=document.getElementById(tipo+'-template').selectedOptions[0];
-  if(opt?.dataset.header!=='IMAGE')return null;
+  if(!['IMAGE','VIDEO'].includes(opt?.dataset.header))return null;
   const idioma=opt?.dataset.idioma||'pt_BR';
   const candidatas=numerosCache.filter(n=>n.template_imagem&&n.template_nome===opt.value&&(n.template_idioma||'pt_BR')===idioma);
   return candidatas.find(n=>n.imagem_padrao)||candidatas[0]||null;
@@ -672,11 +674,12 @@ function imagemReutilizavel(tipo) {
 async function lerImagemTemplate(tipo) {
   const file=document.getElementById(tipo+'-imagem').files[0];
   if(!file)return undefined;
-  if(!['image/jpeg','image/png'].includes(file.type)||file.size>5000000)throw new Error('Envie JPEG ou PNG de até 5 MB.');
+  const video=document.getElementById(tipo+'-template').selectedOptions[0]?.dataset.header==='VIDEO';
+  if(video ? file.type!=='video/mp4'||file.size>16000000 : !['image/jpeg','image/png'].includes(file.type)||file.size>5000000)throw new Error(video?'Envie vídeo MP4 de até 16 MB.':'Envie JPEG ou PNG de até 5 MB.');
   return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error('Não foi possível ler a imagem.'));r.readAsDataURL(file);});
 }
 async function previewImagemTemplate(tipo) {
-  try{const data=await lerImagemTemplate(tipo);const img=document.getElementById(tipo+'-imagem-preview');img.src=data||'';img.style.display=data?'block':'none';}
+  try{const data=await lerImagemTemplate(tipo);const img=document.getElementById(tipo+'-imagem-preview');const video=document.getElementById(tipo+'-template').selectedOptions[0]?.dataset.header==='VIDEO';if(video){img.removeAttribute('src');img.style.display='none';document.getElementById(tipo+'-imagem-status').textContent='Vídeo selecionado e pronto para salvar.';}else{img.src=data||'';img.style.display=data?'block':'none';}}
   catch(e){document.getElementById(tipo+'-imagem').value='';alert(e.message);}
 }
 
@@ -1476,7 +1479,7 @@ function renderizarNumeros() {
     if(['gupshup','gupshup_vendeai'].includes(n.tipo_envio)) {
       const viaVendeai=n.tipo_envio==='gupshup_vendeai';
       tr.innerHTML=`<td>${escaparNumero(n.nome)}${observacaoVisivel(n)}</td>
-      <td>${escaparNumero(n.template_nome)}<br><small>${viaVendeai?'Gupshup · via VendeAI':'Envio pela Gupshup'}</small>${n.template_header==='IMAGE'?'<br><small>'+(n.template_imagem?'Imagem configurada':'Falta anexar imagem')+'</small>':''}</td>
+      <td>${escaparNumero(n.template_nome)}<br><small>${viaVendeai?'Gupshup · via VendeAI':'Envio pela Gupshup'}</small>${['IMAGE','VIDEO'].includes(n.template_header)?'<br><small>'+(n.template_imagem?(n.template_header==='VIDEO'?'Vídeo configurado':'Imagem configurada'):(n.template_header==='VIDEO'?'Falta anexar vídeo':'Falta anexar imagem'))+'</small>':''}</td>
       <td>${traduzirCategoria(n.template_categoria)}<br>${escaparNumero(({APPROVED:'Aprovado',PENDING:'Em análise',PAUSED:'Pausado',DISABLED:'Desativado',REJECTED:'Rejeitado',UNKNOWN:'Não confirmado'})[n.template_status]||n.template_status)}</td>
       <td><small>${viaVendeai?'Qualidade e pagamento não informados pela VendeAI.':'Confira a qualidade do número e do template na Gupshup.'}</small></td>
       <td>${n.enviados_hoje} / ${n.limite_diario}</td><td>${n.enviados_hora} / ${n.limite_hora}</td>
@@ -1499,7 +1502,7 @@ function renderizarNumeros() {
     }
     tr.innerHTML = `
       <td>${escaparNumero(n.nome)}${observacaoVisivel(n)}</td>
-      <td>${n.nao_configurado?'<strong>Não configurado</strong><br><small>Escolha template e limites para liberar</small>':escaparNumero(n.template_nome)+'<br><small>'+(n.via_envio==='vendeai'?'Envio pela VendeAI':'Envio pela Meta')+(n.vendeai_inbox_id?' · Reconhecido na VendeAI':'')+'</small>'+avisoWebhook(n)+(n.template_header === "IMAGE" ? (n.template_imagem ? "<br><small>Imagem configurada</small>" : "<br><strong>Falta anexar imagem</strong>") : "")}</td>
+      <td>${n.nao_configurado?'<strong>Não configurado</strong><br><small>Escolha template e limites para liberar</small>':escaparNumero(n.template_nome)+'<br><small>'+(n.via_envio==='vendeai'?'Envio pela VendeAI':'Envio pela Meta')+(n.vendeai_inbox_id?' · Reconhecido na VendeAI':'')+'</small>'+avisoWebhook(n)+(['IMAGE','VIDEO'].includes(n.template_header) ? (n.template_imagem ? '<br><small>'+(n.template_header==='VIDEO'?'Vídeo configurado':'Imagem configurada')+'</small>' : '<br><strong>'+(n.template_header==='VIDEO'?'Falta anexar vídeo':'Falta anexar imagem')+'</strong>') : '')}</td>
       <td>${n.nao_configurado?'<small>Não configurado<br>Escolha um template</small>':traduzirCategoria(n.template_categoria)+'<br><small style="color:#888">'+n.template_status+'</small>'}</td>
       <td><span class="bolinha bolinha-${n.qualidade}"></span>${traduzirQualidade(n.qualidade)}${historicoQualidade(n)}<br><small style="color:#64748b;" title="Limite informado pela Meta para o portfólio empresarial, compartilhado entre seus números. Não é saldo restante nem limite individual.">Limite Meta: ${traduzirLimiteMeta(n.limite_meta)}</small></td>
       <td>${n.enviados_hoje} / ${n.limite_diario}<br><div class="barra"><div class="barra-preenchida" style="width:${pct}%"></div></div></td>

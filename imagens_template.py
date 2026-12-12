@@ -18,32 +18,41 @@ def migrar(c):
         mime TEXT NOT NULL, media_id TEXT NOT NULL, enviado_em REAL NOT NULL)''')
 
 
+def _nome_arquivo(mime):
+    return {'image/png':'imagem.png','image/jpeg':'imagem.jpg','video/mp4':'video.mp4'}[mime]
+
+
 def upload(numero, dados, mime):
     try:
         r=requests.post('https://graph.facebook.com/v21.0/'+requests.utils.quote(numero['phone_number_id'],safe='')+'/media',
             headers={'Authorization':'Bearer '+numero['access_token']},
             data={'messaging_product':'whatsapp','type':mime},
-            files={'file':('imagem.png' if mime=='image/png' else 'imagem.jpg',dados,mime)},
+            files={'file':(_nome_arquivo(mime),dados,mime)},
             timeout=(5,30),allow_redirects=False)
         d=r.json()
         if r.status_code==200 and isinstance(d.get('id'),str) and d['id']:
             return d['id']
     except (requests.RequestException,ValueError,AttributeError): pass
-    raise HTTPException(400,'Não foi possível enviar a imagem à Meta. Confira o arquivo, o token e as permissões; a configuração não foi salva.')
+    raise HTTPException(400,'Não foi possível enviar a mídia à Meta. Confira o arquivo, o token e as permissões; a configuração não foi salva.')
 
 
-def salvar(get_db, numero, data_url, somente_local=False):
-    if not isinstance(data_url,str) or len(data_url)>7_000_000:
-        raise HTTPException(400,'Envie uma imagem JPEG ou PNG de até 5 MB.')
+def salvar(get_db, numero, data_url, somente_local=False, header_esperado=''):
+    if not isinstance(data_url,str) or len(data_url)>22_500_000:
+        raise HTTPException(400,'Envie JPEG/PNG de até 5 MB ou vídeo MP4 de até 16 MB.')
     try:
         prefixo,conteudo=data_url.split(',',1)
-        mime={'data:image/jpeg;base64':'image/jpeg','data:image/png;base64':'image/png'}[prefixo]
+        mime={'data:image/jpeg;base64':'image/jpeg','data:image/png;base64':'image/png','data:video/mp4;base64':'video/mp4'}[prefixo]
         dados=base64.b64decode(conteudo,validate=True)
-        if not dados or len(dados)>5_000_000: raise ValueError()
+        if not dados or len(dados)>(16_000_000 if mime=='video/mp4' else 5_000_000): raise ValueError()
         if mime=='image/png' and not dados.startswith(b'\x89PNG\r\n\x1a\n'): raise ValueError()
         if mime=='image/jpeg' and not dados.startswith(b'\xff\xd8\xff'): raise ValueError()
+        if mime=='video/mp4' and (len(dados)<12 or dados[4:8]!=b'ftyp'): raise ValueError()
     except (ValueError,KeyError):
-        raise HTTPException(400,'Arquivo inválido. Envie uma imagem JPEG ou PNG de até 5 MB.')
+        raise HTTPException(400,'Arquivo inválido. Envie JPEG/PNG de até 5 MB ou vídeo MP4 de até 16 MB.')
+    if header_esperado=='IMAGE' and not mime.startswith('image/'):
+        raise HTTPException(400,'Este template exige uma imagem JPEG ou PNG.')
+    if header_esperado=='VIDEO' and mime!='video/mp4':
+        raise HTTPException(400,'Este template exige um vídeo MP4.')
     media="" if somente_local else upload(numero,dados,mime)
     chave=uuid.uuid4().hex
     with closing(get_db()) as c,c:
@@ -71,7 +80,7 @@ def reutilizar(get_db, numero, imagem_id, somente_local=False):
 def media_id(get_db,numero):
     with closing(get_db()) as c:
         row=c.execute('SELECT * FROM imagens_template WHERE id=? AND phone_id=?',(numero['template_imagem'],numero['phone_number_id'])).fetchone()
-    if not row: raise HTTPException(400,'Anexe a imagem obrigatória deste template antes de disparar.')
+    if not row: raise HTTPException(400,'Anexe a mídia obrigatória deste template antes de disparar.')
     if row['media_id'] and time.time()-row['enviado_em']<20*86400: return row['media_id']
     media=upload(numero,row['dados'],row['mime'])
     with closing(get_db()) as c,c:

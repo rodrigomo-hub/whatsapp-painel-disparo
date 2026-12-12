@@ -469,7 +469,7 @@ def disponivel_agora(numero: sqlite3.Row) -> bool:
         return False
     if dict(numero).get("status_envio_meta") != "AVAILABLE":
         return False
-    if dict(numero).get("template_header")=="IMAGE" and not dict(numero).get("template_imagem"):
+    if dict(numero).get("template_header") in ("IMAGE","VIDEO") and not dict(numero).get("template_imagem"):
         return False
     if dict(numero).get("pausado_por_template"):
         return False
@@ -635,12 +635,13 @@ def enviar_whatsapp(numero, telefone_destino, variaveis_template):
         payload["template"]["components"] = [{"type": "body", "parameters": [
             {"type": "text", "text": v} for v in variaveis_template
         ]}]
-    if dict(numero).get('template_header')=='IMAGE':
+    if dict(numero).get('template_header') in ('IMAGE','VIDEO'):
         try:
             media=imagens_template.media_id(get_db,numero)
         except HTTPException as exc:
             return False,str(exc.detail),''
-        payload['template'].setdefault('components',[]).insert(0,{'type':'header','parameters':[{'type':'image','image':{'id':media}}]})
+        tipo_midia=dict(numero).get('template_header').lower()
+        payload['template'].setdefault('components',[]).insert(0,{'type':'header','parameters':[{'type':tipo_midia,tipo_midia:{'id':media}}]})
     try:
         resp = requests.post(url, json=payload, headers=headers, timeout=15)
         if resp.status_code == 200:
@@ -1714,7 +1715,7 @@ def capacidade_lote(selecionados=None, descontar_fila=True):
             continue
         dia = max(0, n['limite_diario'] - contagem_hoje(n['id']))
         hora = max(0, n['limite_hora'] - contagem_ultima_hora(n['id']))
-        elegivel = n['status_envio_meta'] == 'AVAILABLE' and not n['bloqueado_por_crm'] and bool(n['ativo']) and not n['pausado_por_template'] and n['qualidade'] in ('GREEN', 'YELLOW') and not (n['template_header']=='IMAGE' and not n['template_imagem'])
+        elegivel = n['status_envio_meta'] == 'AVAILABLE' and not n['bloqueado_por_crm'] and bool(n['ativo']) and not n['pausado_por_template'] and n['qualidade'] in ('GREEN', 'YELLOW') and not (n['template_header'] in ('IMAGE','VIDEO') and not n['template_imagem'])
         if gupshup.via(n): elegivel = gupshup.elegivel(get_db,n)
         if gupshup_vendeai.via(n): elegivel = gupshup_vendeai.elegivel(get_db,n)
         if conexoes_normais.normal(n): elegivel = conexoes_normais.elegivel(get_db,n)
@@ -2845,7 +2846,7 @@ def template_estatico(template):
     if not any(c.get("type")=="BODY" for c in componentes):
         return False
     for c in componentes:
-        if c.get("type")=="HEADER" and c.get("format")=="IMAGE":
+        if c.get("type")=="HEADER" and c.get("format") in ("IMAGE","VIDEO"):
             continue
         if c.get("type") not in ("BODY", "HEADER", "FOOTER", "BUTTONS"):
             return False
@@ -3227,13 +3228,13 @@ def preparar_imagem_template(body, atual=None):
     elif mudou:
         header=''
     if body.get('imagem_base64'):
-        if header!='IMAGE': raise HTTPException(400,'Selecione um template com cabeçalho de imagem na Meta.')
-        chave=imagens_template.salvar(get_db,previsto,body['imagem_base64'],somente_local=previsto.get('via_envio')=='vendeai')
+        if header not in ('IMAGE','VIDEO'): raise HTTPException(400,'Selecione um template com cabeçalho de imagem ou vídeo na Meta.')
+        chave=imagens_template.salvar(get_db,previsto,body['imagem_base64'],somente_local=previsto.get('via_envio')=='vendeai',header_esperado=header)
     # Uma imagem já usada pelo mesmo template pode ser reaproveitada em outro
     # número/WABA deste painel. A chave continua apontando para o arquivo
     # imutável salvo em imagens_template, sem duplicar upload nem arquivo.
     reutilizar=body.get('reutilizar_imagem_numero_id')
-    if header=='IMAGE' and not chave and reutilizar:
+    if header in ('IMAGE','VIDEO') and not chave and reutilizar:
         try:
             with closing(get_db()) as c:
                 origem=c.execute('''SELECT template_imagem FROM numeros
@@ -3244,9 +3245,9 @@ def preparar_imagem_template(body, atual=None):
                 chave=imagens_template.reutilizar(get_db,previsto,origem['template_imagem'],somente_local=previsto.get('via_envio')=='vendeai')
         except (TypeError,ValueError):
             pass
-    if header=='IMAGE' and not chave:
-        raise HTTPException(400,'Este template exige uma imagem. Anexe um arquivo JPEG ou PNG de até 5 MB.')
-    return header,chave if header=='IMAGE' else ''
+    if header in ('IMAGE','VIDEO') and not chave:
+        raise HTTPException(400,'Este template exige mídia. Anexe JPEG/PNG de até 5 MB ou vídeo MP4 de até 16 MB, conforme o template.')
+    return header,chave if header in ('IMAGE','VIDEO') else ''
 
 
 @app.post("/api/numeros")
@@ -3310,7 +3311,7 @@ def motivo_nao_ativar(n, c):
         if not c.execute('SELECT 1 FROM modelos_normais WHERE id=? AND ativo=1',(n['modelo_normal_id'],)).fetchone():return 'Escolha um modelo ativo'
         return ''
     if n['template_status']!='APPROVED' or n['pausado_por_template']:return 'Template indisponível; atualize ou escolha outro'
-    if n['template_header']=='IMAGE' and not n['template_imagem']:return 'Falta a imagem do template'
+    if n['template_header'] in ('IMAGE','VIDEO') and not n['template_imagem']:return 'Falta a mídia do template'
     if gupshup_vendeai.via(n):return '' if gupshup_vendeai.elegivel(get_db,n) else 'Atualize a conexão Gupshup na VendeAI'
     if gupshup.via(n):return '' if gupshup.elegivel(get_db,n) else 'Confira a conexão Gupshup'
     if n.get('bloqueado_por_crm'):return 'Bloqueado pelo CRM: a WABA retornou Business Account locked'

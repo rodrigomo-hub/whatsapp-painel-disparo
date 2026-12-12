@@ -550,12 +550,12 @@ def validar_via(get_db,n,cfg,token,base_url):
     if i.get('_reauthorization'):raise HTTPException(400,'A conexão oficial exige reautorização na VendeAI.')
     meta=meta_template(n);t=compatibilidade(n,i['templates'],meta)
     corpo,tipo,ids=estrutura(t)
-    if tipo=='IMAGE':
-        if not n.get('template_imagem'):raise HTTPException(400,'Anexe a imagem antes de usar o envio pela VendeAI.')
+    if tipo in ('IMAGE','VIDEO'):
+        if not n.get('template_imagem'):raise HTTPException(400,'Anexe a mídia antes de usar o envio pela VendeAI.')
         u=urlparse(base_url)
-        if u.scheme!='https' or not u.hostname or u.username or u.password:raise HTTPException(400,'A imagem exige acesso ao painel por HTTPS.')
+        if u.scheme!='https' or not u.hostname or u.username or u.password:raise HTTPException(400,'A mídia exige acesso ao painel por HTTPS.')
         with closing(get_db()) as c:
-            if not c.execute('SELECT 1 FROM imagens_template WHERE id=? AND phone_id=?',(n['template_imagem'],n['phone_number_id'])).fetchone():raise HTTPException(400,'Imagem configurada não encontrada para este número.')
+            if not c.execute('SELECT 1 FROM imagens_template WHERE id=? AND phone_id=?',(n['template_imagem'],n['phone_number_id'])).fetchone():raise HTTPException(400,'Mídia configurada não encontrada para este número.')
     return t
 
 
@@ -627,7 +627,7 @@ def enviar(get_db,numero,telefone,variaveis,cfg,token,verificar,suprimido):
         payload={'type':'whatsapp_oficial','message':corpo,'template_name':n['template_nome'],
             'template_category':t['category'],'language':n['template_idioma'],
             'params':dict(zip(ids,variaveis)) if ids else {}}
-        if tipo=='IMAGE':payload.update(header_url=imagem_url(get_db,n),header_media_type='image')
+        if tipo in ('IMAGE','VIDEO'):payload.update(header_url=imagem_url(get_db,n),header_media_type=tipo.lower())
         with closing(get_db()) as c:atual=c.execute('SELECT * FROM numeros WHERE id=?',(n['id'],)).fetchone()
         keys=('ativo','via_envio','template_nome','template_idioma','template_imagem','vendeai_conta','vendeai_inbox_id','phone_number_id','waba_id','qualidade','status_envio_meta','template_status','pausado_por_template')
         if not atual or any(atual[k]!=n[k] for k in keys) or suprimido(telefone):raise HTTPException(400,'Envio bloqueado: configuração alterada ou telefone na lista negra.')
