@@ -60,6 +60,16 @@ def estimar(regras,dados,dia,centavos):
  except (ValueError,TypeError):prazo=0
  banco=str(dados.get('bank') or '').strip().lower();produto=str(dados.get('product') or '').strip().lower()
  matches=[r for r in regras if r['banco']==banco and r['produto']==produto and r['tabela']==tabela and r['prazo']==prazo and dia and r['inicio']<=dia]
+ # Alguns webhooks da VendeAI trazem table_code divergente do código no nome.
+ # O código estruturado continua prioritário; somente usamos o do nome quando ele
+ # não possui regra e o nome aponta uma regra inequívoca para banco/produto/prazo.
+ if not matches:
+  m=re.match(r'^\s*(\d+)\s*(?:-|$)',str(dados.get('table_name') or ''))
+  tabela_nome=m[1] if m else ''
+  if tabela_nome and tabela_nome!=tabela:
+   alternativas=[r for r in regras if r['banco']==banco and r['produto']==produto and r['tabela']==tabela_nome and r['prazo']==prazo and dia and r['inicio']<=dia]
+   if alternativas:
+    tabela,matches=tabela_nome,alternativas
  regra=max(matches,key=lambda r:r['inicio']) if matches else None
  bp=regra['percentual_bp'] if regra else None
  cents=int((Decimal(centavos)*bp/10000).quantize(Decimal('1'),rounding=ROUND_HALF_UP)) if bp is not None and centavos is not None else None
