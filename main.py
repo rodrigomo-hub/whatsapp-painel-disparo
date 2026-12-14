@@ -35,6 +35,7 @@ import conexoes_normais
 import oficiais_vendeai
 import contatos_externos
 import supervisor_milone
+import suporte
 from functools import wraps
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse, quote
@@ -417,6 +418,7 @@ def init_db():
     webhook_saude.migrar(conn)
     contatos_externos.migrar(conn)
     supervisor_milone.migrar(conn)
+    suporte.migrar(conn)
     conn.commit()
     conn.close()
 
@@ -2302,6 +2304,25 @@ def configurar_optout(body: dict):
 @app.get('/eventos-vendeai',response_class=HTMLResponse)
 def pagina_eventos_vendeai(request: Request):
     return templates.TemplateResponse(request,'eventos_vendeai.html',{})
+
+@app.get('/suporte',response_class=HTMLResponse)
+def pagina_suporte(request: Request):
+    return templates.TemplateResponse(request,'suporte.html',{})
+
+@app.get('/api/suporte')
+def listar_suporte(): return suporte.listar(get_db)
+
+@app.post('/api/suporte')
+def abrir_suporte(body: dict): return suporte.abrir(get_db,body)
+
+@app.get('/api/suporte/{ident}')
+def detalhe_suporte(ident: int): return suporte.detalhe(get_db,ident)
+
+@app.post('/api/suporte/{ident}/mensagens')
+def responder_suporte(ident: int,body: dict): return suporte.responder(get_db,ident,body)
+
+@app.patch('/api/suporte/{ident}/status')
+def status_suporte(ident: int,body: dict): return suporte.alterar_status(get_db,ident,body)
 
 
 @app.get('/resultados', response_class=HTMLResponse)
